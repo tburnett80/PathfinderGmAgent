@@ -27,6 +27,8 @@ class AgentConfig:
     api_key: str
     model_id: str
     backend: str
+    anthropic_api_key: str
+    ollama_host: str
     agent_addresses: Dict[str, str]  # Maps agent names to URLs
     
     @classmethod
@@ -49,6 +51,8 @@ class AgentConfig:
             api_key=os.getenv("OPENAI_API_KEY", ""),
             model_id=os.getenv("LLM_MODEL", "gpt-4"),
             backend=os.getenv("STRANDS_BACKEND", "openai").lower(),
+            anthropic_api_key=os.getenv("ANTHROPIC_API_KEY", ""),
+            ollama_host=os.getenv("OLLAMA_HOST", "http://0.0.0.0:11434"),
             agent_addresses={
                 # Parse AGENT_* environment variables into agent address map
                 # AGENT_NARRATIVE -> narrative: http://narrative:9000/

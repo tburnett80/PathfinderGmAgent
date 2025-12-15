@@ -28,6 +28,7 @@ from strands import Agent
 from strands.multiagent.a2a import A2AServer
 
 from services.shared.model_loader import get_model
+from services.shared.config import AgentConfig
 from services.shared.models import (
     GamePhase,
     OrchestratorDecision,
@@ -47,20 +48,23 @@ class OrchestratorAgent:
     """
 
     def __init__(self):
-        self.agent_id = os.getenv("A2A_AGENT_ID", "orchestrator")
+        self.config = AgentConfig.from_env()
+        self.agent_id = self.config.agent_id
         self.game_phase = GamePhase(phase="exploration")
         
-        # Agent URLs
-        self.narrative_url = os.getenv("NARRATIVE_URL", "http://narrative:9000/")
-        self.rules_url = os.getenv("RULES_URL", "http://rules:9000/")
-        self.intent_url = os.getenv("INTENT_URL", "http://intent:9000/")
-        self.lore_url = os.getenv("LORE_URL", "http://lore:9000/")
-        self.foundry_url = os.getenv("FOUNDRY_URL", "http://foundry_bridge:9000/")
-        self.critic_url = os.getenv("CRITIC_URL", "http://critic:9000/")
+        # Agent URLs from config
+        env_map = self.config.agent_addresses
+        self.narrative_url = env_map.get("narrative", "http://narrative:9000/")
+        self.rules_url = env_map.get("rules", "http://rules:9000/")
+        self.intent_url = env_map.get("intent", "http://intent:9000/")
+        self.lore_url = env_map.get("lore", "http://lore:9000/")
+        self.foundry_url = env_map.get("foundry", "http://foundry_bridge:9000/")
+        self.critic_url = env_map.get("critic", "http://critic:9000/")
         
         # Initialize Strands Agent
         self.agent = Agent(
             name="OrchestratorGM",
+            description="Central authority and router for Pathfinder 1E Autonomous GM system. Manages game flow and coordinates all specialist agents.",
             model=get_model(),
             system_prompt="""You are the GM Orchestrator for Pathfinder 1E.
 
@@ -215,7 +219,12 @@ def build_agent() -> Agent:
 
 def main() -> None:
     """Start the A2A server"""
-    A2AServer(build_agent()).serve(app_type="starlette")
+    config = AgentConfig.from_env()
+    A2AServer(build_agent()).serve(
+        app_type="starlette",
+        host=config.a2a_host,
+        port=config.a2a_port
+    )
 
 
 if __name__ == "__main__":

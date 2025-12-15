@@ -85,7 +85,7 @@ class A2AClient:
 
 def get_agent_url(agent_name: str) -> str:
     """
-    Helper to get agent URL from environment variables.
+    Helper to get agent URL from config.
     
     Args:
         agent_name: Agent identifier (e.g., 'narrative', 'rules')
@@ -93,8 +93,20 @@ def get_agent_url(agent_name: str) -> str:
     Returns:
         Full URL to agent's A2A endpoint
     """
-    env_var = f"{agent_name.upper()}_URL"
-    url = os.getenv(env_var)
+    from services.shared.config import AgentConfig
+    config = AgentConfig.from_env()
+    url = config.agent_addresses.get(agent_name.lower())
     if not url:
-        raise ValueError(f"Environment variable {env_var} not set")
+        # Fallback to default URLs
+        default_urls = {
+            "narrative": "http://narrative:9000/",
+            "rules": "http://rules:9000/",
+            "intent": "http://intent:9000/",
+            "lore": "http://lore:9000/",
+            "foundry": "http://foundry_bridge:9000/",
+            "critic": "http://critic:9000/",
+        }
+        url = default_urls.get(agent_name.lower())
+        if not url:
+            raise ValueError(f"Agent '{agent_name}' not found in configuration")
     return url

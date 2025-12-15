@@ -24,6 +24,7 @@ from strands.multiagent.a2a import A2AServer
 from pydantic import BaseModel
 
 from services.shared.model_loader import get_model
+from services.shared.config import AgentConfig
 from services.shared.models import RulesOutput
 
 
@@ -49,11 +50,13 @@ class RulesArbiterAgent:
     """
 
     def __init__(self):
-        self.agent_id = os.getenv("A2A_AGENT_ID", "rules_arbiter")
+        self.config = AgentConfig.from_env()
+        self.agent_id = self.config.agent_id
         self.combat_state: CombatState | None = None
         
         self.agent = Agent(
             name="RulesArbiter",
+            description="Adjudicates all Pathfinder 1E mechanics including combat, skill checks, and spell effects.",
             model=get_model(),
             system_prompt="""You are the Rules Arbiter for Pathfinder 1E.
 
@@ -219,7 +222,12 @@ def build_agent() -> Agent:
 
 def main() -> None:
     """Start the A2A server"""
-    A2AServer(build_agent()).serve(app_type="starlette")
+    config = AgentConfig.from_env()
+    A2AServer(build_agent()).serve(
+        app_type="starlette",
+        host=config.a2a_host,
+        port=config.a2a_port
+    )
 
 
 if __name__ == "__main__":

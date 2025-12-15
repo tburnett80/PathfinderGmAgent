@@ -24,6 +24,7 @@ from strands.multiagent.a2a import A2AServer
 from pydantic import BaseModel
 
 from services.shared.model_loader import get_model
+from services.shared.config import AgentConfig
 from services.shared.models import LoreOutput
 
 
@@ -42,13 +43,15 @@ class ModuleLoreAgent:
     """
 
     def __init__(self):
-        self.agent_id = os.getenv("A2A_AGENT_ID", "lore")
+        self.config = AgentConfig.from_env()
+        self.agent_id = self.config.agent_id
         
         # In-memory lore database (in production, use vector DB)
         self.lore_entries: list[LoreEntry] = self._load_sample_lore()
         
         self.agent = Agent(
             name="LoreAdvisor",
+            description="Provides Pathfinder 1E canon knowledge, rules lookups, and module content for accurate world-building.",
             model=get_model(),
             system_prompt="""You are the Lore & Canon Advisor for Pathfinder 1E / Golarion.
 
@@ -201,7 +204,12 @@ def build_agent() -> Agent:
 
 def main() -> None:
     """Start the A2A server"""
-    A2AServer(build_agent()).serve(app_type="starlette")
+    config = AgentConfig.from_env()
+    A2AServer(build_agent()).serve(
+        app_type="starlette",
+        host=config.a2a_host,
+        port=config.a2a_port
+    )
 
 
 if __name__ == "__main__":

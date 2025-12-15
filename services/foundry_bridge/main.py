@@ -24,6 +24,7 @@ from strands.multiagent.a2a import A2AServer
 from pydantic import BaseModel
 
 from services.shared.model_loader import get_model
+from services.shared.config import AgentConfig
 from services.shared.models import FoundryCommandOutput
 
 
@@ -40,11 +41,13 @@ class FoundryBridgeAgent:
     """
 
     def __init__(self):
-        self.agent_id = os.getenv("A2A_AGENT_ID", "foundry_bridge")
-        self.foundry_api_url = os.getenv("FOUNDRY_API_URL", "http://localhost:30000/api")
+        self.config = AgentConfig.from_env()
+        self.agent_id = self.config.agent_id
+        self.foundry_api_url = self.config.foundry_url
         
         self.agent = Agent(
             name="FoundryBridge",
+            description="Synchronizes game state between the GM system and Foundry VTT. Only agent that communicates with Foundry.",
             model=get_model(),
             system_prompt="""You are the Foundry VTT Bridge for Pathfinder 1E.
 
@@ -181,7 +184,12 @@ def build_agent() -> Agent:
 
 def main() -> None:
     """Start the A2A server"""
-    A2AServer(build_agent()).serve(app_type="starlette")
+    config = AgentConfig.from_env()
+    A2AServer(build_agent()).serve(
+        app_type="starlette",
+        host=config.a2a_host,
+        port=config.a2a_port
+    )
 
 
 if __name__ == "__main__":

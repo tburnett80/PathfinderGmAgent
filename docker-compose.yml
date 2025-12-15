@@ -14,9 +14,11 @@ services:
       A2A_HOST: 0.0.0.0
       A2A_PORT: 9000
       A2A_AGENT_ID: narrative_gm
-      STRANDS_BACKEND: ${STRANDS_BACKEND:-openai}
+      STRANDS_BACKEND: ${STRANDS_BACKEND:-ollama}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
-      LLM_MODEL: ${LLM_MODEL:-gpt-4}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://172.17.0.1:11434}
+      LLM_MODEL: ${LLM_MODEL:-mistral:7b}
     ports:
       - "9001:9000"
     networks:
@@ -32,9 +34,11 @@ services:
       A2A_HOST: 0.0.0.0
       A2A_PORT: 9000
       A2A_AGENT_ID: rules_arbiter
-      STRANDS_BACKEND: ${STRANDS_BACKEND:-openai}
+      STRANDS_BACKEND: ${STRANDS_BACKEND:-ollama}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
-      LLM_MODEL: ${LLM_MODEL:-gpt-4}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://172.17.0.1:11434}
+      LLM_MODEL: ${LLM_MODEL:-mistral:7b}
     ports:
       - "9002:9000"
     networks:
@@ -50,9 +54,11 @@ services:
       A2A_HOST: 0.0.0.0
       A2A_PORT: 9000
       A2A_AGENT_ID: player_intent
-      STRANDS_BACKEND: ${STRANDS_BACKEND:-openai}
+      STRANDS_BACKEND: ${STRANDS_BACKEND:-ollama}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
-      LLM_MODEL: ${LLM_MODEL:-gpt-4}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://172.17.0.1:11434}
+      LLM_MODEL: ${LLM_MODEL:-mistral:7b}
     ports:
       - "9003:9000"
     networks:
@@ -68,9 +74,11 @@ services:
       A2A_HOST: 0.0.0.0
       A2A_PORT: 9000
       A2A_AGENT_ID: lore
-      STRANDS_BACKEND: ${STRANDS_BACKEND:-openai}
+      STRANDS_BACKEND: ${STRANDS_BACKEND:-ollama}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
-      LLM_MODEL: ${LLM_MODEL:-gpt-4}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://172.17.0.1:11434}
+      LLM_MODEL: ${LLM_MODEL:-mistral:7b}
     ports:
       - "9004:9000"
     networks:
@@ -86,9 +94,11 @@ services:
       A2A_HOST: 0.0.0.0
       A2A_PORT: 9000
       A2A_AGENT_ID: foundry_bridge
-      STRANDS_BACKEND: ${STRANDS_BACKEND:-openai}
+      STRANDS_BACKEND: ${STRANDS_BACKEND:-ollama}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
-      LLM_MODEL: ${LLM_MODEL:-gpt-4}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://172.17.0.1:11434}
+      LLM_MODEL: ${LLM_MODEL:-mistral:7b}
       FOUNDRY_API_URL: ${FOUNDRY_API_URL:-http://localhost:30000/api}
     ports:
       - "9005:9000"
@@ -105,9 +115,11 @@ services:
       A2A_HOST: 0.0.0.0
       A2A_PORT: 9000
       A2A_AGENT_ID: critic
-      STRANDS_BACKEND: ${STRANDS_BACKEND:-openai}
+      STRANDS_BACKEND: ${STRANDS_BACKEND:-ollama}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
-      LLM_MODEL: ${LLM_MODEL:-gpt-4}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://172.17.0.1:11434}
+      LLM_MODEL: ${LLM_MODEL:-mistral:7b}
     ports:
       - "9006:9000"
     networks:
@@ -130,15 +142,17 @@ services:
       A2A_HOST: 0.0.0.0
       A2A_PORT: 9000
       A2A_AGENT_ID: orchestrator
-      STRANDS_BACKEND: ${STRANDS_BACKEND:-openai}
+      STRANDS_BACKEND: ${STRANDS_BACKEND:-ollama}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
-      LLM_MODEL: ${LLM_MODEL:-gpt-4}
-      NARRATIVE_URL: http://narrative:9000/
-      RULES_URL: http://rules:9000/
-      INTENT_URL: http://intent:9000/
-      LORE_URL: http://lore:9000/
-      FOUNDRY_URL: http://foundry_bridge:9000/
-      CRITIC_URL: http://critic:9000/
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://172.17.0.1:11434}
+      LLM_MODEL: ${LLM_MODEL:-mistral:7b}
+      AGENT_NARRATIVE: http://narrative:9000/
+      AGENT_RULES: http://rules:9000/
+      AGENT_INTENT: http://intent:9000/
+      AGENT_LORE: http://lore:9000/
+      AGENT_FOUNDRY: http://foundry_bridge:9000/
+      AGENT_CRITIC: http://critic:9000/
     ports:
       - "9000:9000"
     networks:

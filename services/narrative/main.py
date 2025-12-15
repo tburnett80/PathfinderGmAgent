@@ -25,6 +25,7 @@ from strands.multiagent.a2a import A2AServer
 from pydantic import BaseModel
 
 from services.shared.model_loader import get_model
+from services.shared.config import AgentConfig
 from services.shared.models import NarrativeOutput
 
 
@@ -46,10 +47,12 @@ class NarrativeGMAgent:
     """
 
     def __init__(self):
-        self.agent_id = os.getenv("A2A_AGENT_ID", "narrative_gm")
+        self.config = AgentConfig.from_env()
+        self.agent_id = self.config.agent_id
         
         self.agent = Agent(
             name="NarrativeGameMaster",
+            description="Generates immersive player-facing narrative for Pathfinder 1E, including scene descriptions and NPC dialogue.",
             model=get_model(),
             system_prompt="""You are the Narrative GM for Pathfinder 1E / Golarion setting.
 
@@ -146,7 +149,12 @@ def build_agent() -> Agent:
 
 def main() -> None:
     """Start the A2A server"""
-    A2AServer(build_agent()).serve(app_type="starlette")
+    config = AgentConfig.from_env()
+    A2AServer(build_agent()).serve(
+        app_type="starlette",
+        host=config.a2a_host,
+        port=config.a2a_port
+    )
 
 
 if __name__ == "__main__":

@@ -182,6 +182,70 @@ Co-located code: `services/<agent>/main.py` + `Dockerfile` + `requirements.txt` 
 
 ## Development
 
+### Testing Without Foundry
+
+Before Foundry VTT integration is complete, you can test the GM system using the included test clients:
+
+**Option 1: Interactive Python Client (Recommended)**
+
+```bash
+# Make sure agents are running
+docker compose up
+
+# In another terminal, run the interactive client
+python test_client.py --interactive
+
+# Or send a single action
+python test_client.py "I attack the goblin with my sword"
+```
+
+The interactive client provides a conversational interface:
+```
+Pathfinder 1E Autonomous GM - Test Client
+======================================================================
+
+Enter your character name: Valeros
+
+Welcome, Valeros!
+
+Valeros> I look around the tavern
+→ Sending to Orchestrator: I look around the tavern
+
+──────────────────────────────────────────────────────────────────────
+GM: The Rusty Dragon tavern bustles with evening activity...
+──────────────────────────────────────────────────────────────────────
+```
+
+**Option 2: Shell Script (Quick Testing)**
+
+```bash
+./test_orchestrator.sh "I search for traps"
+./test_orchestrator.sh "I cast magic missile" "Ezren"
+```
+
+Requires: `jq` for JSON parsing (`sudo apt install jq` on Ubuntu)
+
+**Option 3: Raw HTTP with curl**
+
+```bash
+curl -X POST http://localhost:9000/ \
+  -H "Content-Type: application/json" \
+  -d '{
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "message/send",
+    "params": {
+      "message": {
+        "role": "user",
+        "content": [{
+          "type": "text",
+          "text": "{\"sender\":\"test\",\"recipient\":\"orchestrator\",\"type\":\"query\",\"correlation_id\":\"123\",\"payload\":{\"player_name\":\"Test\",\"raw_input\":\"I look around\"}}"
+        }]
+      }
+    }
+  }'
+```
+
 ### Local Development (No Docker)
 
 ```bash
