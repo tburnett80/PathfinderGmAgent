@@ -1,2 +1,230 @@
-# PathfinderGmAgent
-an agentic system that will act as a game master to run pre-made modules in pathfinder 1e in Foundry VTT
+# Pathfinder 1E Autonomous GM
+
+A Python-based multi-agent Game Master system for Pathfinder 1E that integrates with Foundry VTT.
+
+## Architecture
+
+7-agent system using **hub-and-spoke** topology (Orchestrator as central hub):
+
+```
+                    ┌─────────────────┐
+                    │  Orchestrator   │ ← Central Authority
+                    │     (Hub)       │
+                    └────────┬────────┘
+                             │
+        ┌────────────────────┼────────────────────┐
+        │         │          │          │         │
+   ┌────▼───┐ ┌──▼──┐ ┌────▼────┐ ┌──▼──┐ ┌────▼────┐
+   │Narrative│ │Rules│ │Intent   │ │Lore │ │Foundry  │
+   │   GM    │ │     │ │& State  │ │     │ │ Bridge  │
+   └─────────┘ └─────┘ └─────────┘ └─────┘ └─────────┘
+                                                │
+                                           ┌────▼────┐
+                                           │ Critic  │
+                                           └─────────┘
+```
+
+### Agent Responsibilities
+
+| Agent | Role | Can Do | Cannot Do |
+|-------|------|--------|-----------|
+| **Orchestrator** | Central authority & router | Track game phase, route messages, apply pacing | Narrate, roll dice, talk to Foundry |
+| **Narrative GM** | Player-facing storytelling | Scene descriptions, NPC dialogue, immersive text | Reference mechanics, decide outcomes |
+| **Rules Arbiter** | Pathfinder 1E mechanics | Calculate DCs, adjudicate actions, run combat | Generate narrative, modify lore |
+| **Player Intent** | Input parser & PC state | Parse player commands, track HP/spells/abilities | Narrate, decide success/failure |
+| **Lore Agent** | Canon knowledge | Provide module/SRD content, flag canon violations | Narrate, adjudicate rules |
+| **Foundry Bridge** | Foundry VTT integration | Sync tokens, chat, initiative with Foundry | Make game logic decisions |
+| **Critic** | Quality oversight | Review outputs, suggest improvements | Block gameplay, talk to players |
+
+## Technology Stack
+
+- **Python 3.12**
+- **[Strands Agents](https://github.com/crewai-ai/strands)**: Multi-agent framework
+- **A2A (Agent-to-Agent)**: JSON-RPC message protocol via `strands-agents[a2a]`
+- **Docker Compose**: Development orchestration (7 containers)
+- **Pydantic**: Schema validation for all I/O
+
+## Project Structure
+
+```
+PathfinderGmAgent/
+├── services/
+│   ├── shared/             # Shared utilities (peer to agents)
+│   │   ├── __init__.py
+│   │   ├── a2a_envelope.py # Message envelope schema
+│   │   ├── a2a_client.py   # HTTP-based A2A client
+│   │   ├── models.py       # Pydantic I/O models
+│   │   ├── config.py       # Configuration management
+│   │   └── model_loader.py # LLM model factory
+│   ├── orchestrator/
+│   │   ├── main.py         # Agent entrypoint
+│   │   ├── Dockerfile
+│   │   ├── requirements.txt
+│   │   └── __init__.py
+│   ├── narrative/
+│   ├── rules/
+│   ├── intent/
+│   ├── lore/
+│   ├── foundry_bridge/
+│   └── critic/
+│
+├── docker-compose.yml      # Dev environment (all 7 agents)
+├── .env.example            # Example configuration
+├── README.md
+└── LICENSE
+```
+
+## Getting Started
+
+### Prerequisites
+
+- Docker & Docker Compose
+- OpenAI API key (or other Strands-compatible LLM backend)
+
+### Environment Setup
+
+1. Create `.env` file (copy from `.env.example`):
+
+```bash
+# Required
+OPENAI_API_KEY=your_key_here
+STRANDS_BACKEND=openai      # openai, anthropic, or ollama
+LLM_MODEL=gpt-4             # Model ID for your chosen backend
+
+# Optional
+FOUNDRY_API_URL=http://localhost:30000/api
+```
+
+**Supported Backends:**
+- `openai`: GPT-4, GPT-3.5-turbo, etc.
+- `anthropic`: Claude 3 Opus, Sonnet, etc.
+- `ollama`: Local models (Llama 3, Mistral, etc.)
+
+2. Build and start all agents:
+
+```bash
+docker compose up --build
+```
+
+3. Agents will be available on:
+
+- Orchestrator: `http://localhost:9000`
+- Narrative: `http://localhost:9001`
+- Rules: `http://localhost:9002`
+- Intent: `http://localhost:9003`
+- Lore: `http://localhost:9004`
+- Foundry Bridge: `http://localhost:9005`
+- Critic: `http://localhost:9006`
+
+### Running Individual Services
+
+Each agent has its own Dockerfile and can be built/run independently:
+
+```bash
+docker build -f services/narrative/Dockerfile -t pathfinder-narrative .
+docker run -p 9001:9000 \
+  -e OPENAI_API_KEY=your_key \
+  -e A2A_HOST=0.0.0.0 \
+  -e A2A_PORT=9000 \
+  pathfinder-narrative
+```
+
+## A2A Message Protocol
+
+All inter-agent communication uses JSON envelopes (serialized as text in A2A `message/send` requests):
+
+```json
+{
+  "sender": "orchestrator",
+  "recipient": "narrative",
+  "type": "query",
+  "correlation_id": "uuid-here",
+  "payload": {
+    "action": "I attack the goblin",
+    "outcome": "success",
+    "mechanical_details": {"damage": "1d8+3"}
+  }
+}
+```
+
+Message types:
+- `event`: Fire-and-forget notification
+- `query`: Request for information/action
+- `response`: Reply to a query
+- `critique`: Feedback from Critic
+
+## Key Design Decisions
+
+### 1. Hub-and-Spoke (No Peer-to-Peer)
+
+All messages route through the Orchestrator, ensuring:
+- Central authority for game flow
+- Consistent state management
+- Clear responsibility boundaries
+
+### 2. Strict Agent Separation
+
+- **Narrative** never does mechanics
+- **Rules** never narrates
+- **Only Foundry Bridge** talks to Foundry
+
+### 3. Schema Validation Everywhere
+
+Every agent has a `structured_output_model` (Pydantic) for type safety and runtime validation.
+
+### 4. Critic is Advisory Only
+
+The Critic **never blocks** gameplay—only suggests improvements. Orchestrator decides whether to accept.
+
+### 5. Each Agent is Its Own App
+
+Co-located code: `services/<agent>/main.py` + `Dockerfile` + `requirements.txt` for independent deployment.
+
+## Development
+
+### Local Development (No Docker)
+
+```bash
+python -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
+
+pip install strands-agents strands-agents[a2a] pydantic
+
+# Run an agent
+python -m services.narrative.main
+```
+
+### Testing Agent Communication
+
+```python
+from services.shared.a2a_client import A2AClient
+from services.shared.a2a_envelope import A2AEnvelope
+
+client = A2AClient("http://localhost:9001/")
+envelope = A2AEnvelope(
+    sender="test",
+    recipient="narrative",
+    type="query",
+    correlation_id="test-123",
+    payload={"action": "describe the tavern"}
+)
+response = client.send_message(envelope)
+print(response)
+```
+
+## Roadmap
+
+- [ ] PDF OCR ingestion for modules
+- [ ] Vector database for lore retrieval
+- [ ] Persistent character state storage
+- [ ] Human GM intervention UI
+- [ ] Session replay/logging
+- [ ] Combat visualizer
+- [ ] Voice input/output
+
+## License
+
+See [LICENSE](LICENSE)
+
+Pathfinder 1E is a trademark of Paizo Inc.
+

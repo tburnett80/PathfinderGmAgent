@@ -1,0 +1,146 @@
+version: '3.8'
+
+networks:
+  pathfinder-network:
+    driver: bridge
+
+services:
+  # Narrative GM Agent - Player-facing narrative only
+  narrative:
+    build:
+      context: .
+      dockerfile: services/narrative/Dockerfile
+    environment:
+      A2A_HOST: 0.0.0.0
+      A2A_PORT: 9000
+      A2A_AGENT_ID: narrative_gm
+      STRANDS_BACKEND: ${STRANDS_BACKEND:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4}
+    ports:
+      - "9001:9000"
+    networks:
+      - pathfinder-network
+    restart: unless-stopped
+
+  # Rules & Combat Arbiter - Pathfinder 1E mechanics only
+  rules:
+    build:
+      context: .
+      dockerfile: services/rules/Dockerfile
+    environment:
+      A2A_HOST: 0.0.0.0
+      A2A_PORT: 9000
+      A2A_AGENT_ID: rules_arbiter
+      STRANDS_BACKEND: ${STRANDS_BACKEND:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4}
+    ports:
+      - "9002:9000"
+    networks:
+      - pathfinder-network
+    restart: unless-stopped
+
+  # Player Intent & Character State - Input parser and PC state authority
+  intent:
+    build:
+      context: .
+      dockerfile: services/intent/Dockerfile
+    environment:
+      A2A_HOST: 0.0.0.0
+      A2A_PORT: 9000
+      A2A_AGENT_ID: player_intent
+      STRANDS_BACKEND: ${STRANDS_BACKEND:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4}
+    ports:
+      - "9003:9000"
+    networks:
+      - pathfinder-network
+    restart: unless-stopped
+
+  # Module & Lore - Canon knowledge and rules lookups
+  lore:
+    build:
+      context: .
+      dockerfile: services/lore/Dockerfile
+    environment:
+      A2A_HOST: 0.0.0.0
+      A2A_PORT: 9000
+      A2A_AGENT_ID: lore
+      STRANDS_BACKEND: ${STRANDS_BACKEND:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4}
+    ports:
+      - "9004:9000"
+    networks:
+      - pathfinder-network
+    restart: unless-stopped
+
+  # Foundry Bridge - Only agent that talks to Foundry VTT
+  foundry_bridge:
+    build:
+      context: .
+      dockerfile: services/foundry_bridge/Dockerfile
+    environment:
+      A2A_HOST: 0.0.0.0
+      A2A_PORT: 9000
+      A2A_AGENT_ID: foundry_bridge
+      STRANDS_BACKEND: ${STRANDS_BACKEND:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4}
+      FOUNDRY_API_URL: ${FOUNDRY_API_URL:-http://localhost:30000/api}
+    ports:
+      - "9005:9000"
+    networks:
+      - pathfinder-network
+    restart: unless-stopped
+
+  # GM Critic - Quality and fairness oversight
+  critic:
+    build:
+      context: .
+      dockerfile: services/critic/Dockerfile
+    environment:
+      A2A_HOST: 0.0.0.0
+      A2A_PORT: 9000
+      A2A_AGENT_ID: critic
+      STRANDS_BACKEND: ${STRANDS_BACKEND:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4}
+    ports:
+      - "9006:9000"
+    networks:
+      - pathfinder-network
+    restart: unless-stopped
+
+  # GM Orchestrator - Central authority and router (hub)
+  orchestrator:
+    build:
+      context: .
+      dockerfile: services/orchestrator/Dockerfile
+    depends_on:
+      - narrative
+      - rules
+      - intent
+      - lore
+      - foundry_bridge
+      - critic
+    environment:
+      A2A_HOST: 0.0.0.0
+      A2A_PORT: 9000
+      A2A_AGENT_ID: orchestrator
+      STRANDS_BACKEND: ${STRANDS_BACKEND:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4}
+      NARRATIVE_URL: http://narrative:9000/
+      RULES_URL: http://rules:9000/
+      INTENT_URL: http://intent:9000/
+      LORE_URL: http://lore:9000/
+      FOUNDRY_URL: http://foundry_bridge:9000/
+      CRITIC_URL: http://critic:9000/
+    ports:
+      - "9000:9000"
+    networks:
+      - pathfinder-network
+    restart: unless-stopped
