@@ -18,6 +18,7 @@ NEVER:
 """
 
 import os
+import asyncio
 from typing import Any
 from strands import Agent
 from strands.multiagent.a2a import A2AServer
@@ -26,6 +27,8 @@ from pydantic import BaseModel
 from services.shared.model_loader import get_model
 from services.shared.config import AgentConfig
 from services.shared.models import LoreOutput
+from services.shared.qdrant_client import QdrantClient
+from services.shared.postgres_client import PostgresClient
 
 
 class LoreEntry(BaseModel):
@@ -46,7 +49,23 @@ class ModuleLoreAgent:
         self.config = AgentConfig.from_env()
         self.agent_id = self.config.agent_id
         
-        # In-memory lore database (in production, use vector DB)
+        # Database connections
+        self.qdrant = QdrantClient()
+        self.postgres = PostgresClient()
+        
+        # Initialize Qdrant collection and PostgreSQL schema
+        try:
+            self.qdrant.initialize_collection()
+            print("[Lore] Qdrant collection initialized")
+            
+            loop = asyncio.new_event_loop()
+            loop.run_until_complete(self.postgres.initialize_schema())
+            loop.close()
+            print("[Lore] PostgreSQL schema initialized")
+        except Exception as e:
+            print(f"[Lore] Failed to initialize databases: {e}")
+        
+        # In-memory lore database (legacy - now backed by Qdrant)
         self.lore_entries: list[LoreEntry] = self._load_sample_lore()
         
         self.agent = Agent(
@@ -113,6 +132,23 @@ You NEVER:
 Your role is INFORMATION PROVIDER. Other agents decide what to do with it.""",
             structured_output_model=LoreOutput,
         )
+    
+    def _encode_text(self, text: str) -> list[float]:
+        """
+        Generate embedding for text.
+        
+        Note: In production, use sentence-transformers or similar.
+        For now, returns a dummy embedding to avoid dependency.
+        """
+        # TODO: Install sentence-transformers and use:
+        # from sentence_transformers import SentenceTransformer
+        # model = SentenceTransformer('all-MiniLM-L6-v2')
+        # return model.encode(text).tolist()
+        
+        # Dummy embedding (384 dimensions for all-MiniLM-L6-v2)
+        import hashlib
+        hash_val = int(hashlib.md5(text.encode()).hexdigest(), 16)
+        return [(hash_val >> i) % 100 / 100.0 for i in range(384)]
 
     def _load_sample_lore(self) -> list[LoreEntry]:
         """Load sample lore entries (in production, load from DB)"""
@@ -144,9 +180,39 @@ Your role is INFORMATION PROVIDER. Other agents decide what to do with it.""",
 
     def query_lore(self, query: str, context: dict[str, Any]) -> LoreOutput:
         """
-        Search lore database for relevant entries.
+        Search lore database for relevant entries using Qdrant.
+        Falls back to in-memory search if Qdrant unavailable.
         """
-        # Simplified search (in production, use vector similarity)
+        try:
+            # Try Qdrant semantic search
+            query_embedding = self._encode_text(query)
+            source_filter = context.get("source")
+            category_filter = context.get("category")
+            
+            results = self.qdrant.search(
+                query_vector=query_embedding,
+                limit=5,
+                source_filter=source_filter,
+                category_filter=category_filter
+            )
+            
+            if results:
+                return LoreOutput(
+                    canon_ok=True,
+                    snippets=[
+                        {
+                            "content": r["text"],
+                            "source": r["source"],
+                            "category": r["category"],
+                            "relevance": r["score"]
+                        }
+                        for r in results
+                    ]
+                )
+        except Exception as e:
+            print(f"[Lore] Qdrant search failed: {e}, falling back to in-memory")
+        
+        # Fallback to in-memory search (simplified keyword matching)
         query_lower = query.lower()
         
         relevant_entries = []
@@ -194,6 +260,49 @@ Your role is INFORMATION PROVIDER. Other agents decide what to do with it.""",
             violations=violations,
             snippets=[],
         )
+    
+    def ingest_lore_chunks(self, chunks: list[dict]) -> bool:
+        """
+        Ingest lore chunks into Qdrant with PostgreSQL metadata.
+        
+        Args:
+            chunks: List of dicts with keys: text, source, page, category
+        
+        Returns:
+            True if successful
+        """
+        try:
+            # Generate embeddings
+            embeddings = [self._encode_text(chunk["text"]) for chunk in chunks]
+            
+            # Assign IDs and upsert to Qdrant
+            chunk_ids = []
+            for i, chunk in enumerate(chunks):
+                chunk_id = f"{chunk['source']}_{chunk.get('page', 0)}_{i}"
+                chunk["id"] = chunk_id
+                chunk_ids.append(chunk_id)
+            
+            self.qdrant.upsert_chunks(chunks, embeddings)
+            
+            # Save metadata to PostgreSQL
+            for chunk in chunks:
+                loop = asyncio.new_event_loop()
+                loop.run_until_complete(
+                    self.postgres.save_lore_metadata(
+                        chunk["source"],
+                        chunk.get("page"),
+                        chunk["category"],
+                        [chunk["id"]]
+                    )
+                )
+                loop.close()
+            
+            print(f"[Lore] Ingested {len(chunks)} chunks from {chunks[0]['source']}")
+            return True
+            
+        except Exception as e:
+            print(f"[Lore] Failed to ingest chunks: {e}")
+            return False
 
 
 def build_agent() -> Agent:

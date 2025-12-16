@@ -30,6 +30,8 @@ services:
     build:
       context: .
       dockerfile: services/rules/Dockerfile
+    depends_on:
+      - redis
     environment:
       A2A_HOST: 0.0.0.0
       A2A_PORT: 9000
@@ -39,6 +41,8 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       OLLAMA_HOST: ${OLLAMA_HOST:-http://172.17.0.1:11434}
       LLM_MODEL: ${LLM_MODEL:-mistral:7b}
+      # Data persistence
+      REDIS_URL: redis://redis:6379/0
     ports:
       - "9002:9000"
     networks:
@@ -50,6 +54,9 @@ services:
     build:
       context: .
       dockerfile: services/intent/Dockerfile
+    depends_on:
+      - redis
+      - postgres
     environment:
       A2A_HOST: 0.0.0.0
       A2A_PORT: 9000
@@ -59,6 +66,9 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       OLLAMA_HOST: ${OLLAMA_HOST:-http://172.17.0.1:11434}
       LLM_MODEL: ${LLM_MODEL:-mistral:7b}
+      # Data persistence
+      REDIS_URL: redis://redis:6379/0
+      POSTGRES_URL: postgresql://${POSTGRES_USER:-gm_user}:${POSTGRES_PASSWORD:-change_me_in_production}@postgres:5432/${POSTGRES_DB:-pathfinder_gm}
     ports:
       - "9003:9000"
     networks:
@@ -70,6 +80,9 @@ services:
     build:
       context: .
       dockerfile: services/lore/Dockerfile
+    depends_on:
+      - qdrant
+      - postgres
     environment:
       A2A_HOST: 0.0.0.0
       A2A_PORT: 9000
@@ -79,6 +92,9 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       OLLAMA_HOST: ${OLLAMA_HOST:-http://172.17.0.1:11434}
       LLM_MODEL: ${LLM_MODEL:-mistral:7b}
+      # Data persistence
+      QDRANT_URL: http://qdrant:6333
+      POSTGRES_URL: postgresql://${POSTGRES_USER:-gm_user}:${POSTGRES_PASSWORD:-change_me_in_production}@postgres:5432/${POSTGRES_DB:-pathfinder_gm}
     ports:
       - "9004:9000"
     networks:
@@ -126,6 +142,92 @@ services:
       - pathfinder-network
     restart: unless-stopped
 
+  # ================================================================
+  # DATA PERSISTENCE LAYER
+  # ================================================================
+
+  # TIER 1: Redis - Hot session state (game_phase, combat_state)
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - pathfinder-network
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+
+  # TIER 2: PostgreSQL - Persistent character state, audit logs
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-pathfinder_gm}
+      POSTGRES_USER: ${POSTGRES_USER:-gm_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_in_production}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - pathfinder-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gm_user}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 256M
+
+  # TIER 3: Qdrant - Vector database for lore semantic search
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports:
+      - "6333:6333"  # REST API
+      - "6334:6334"  # gRPC API
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - pathfinder-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:6333/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  # ================================================================
+  # AGENT SERVICES
+  # ================================================================
+
   # GM Orchestrator - Central authority and router (hub)
   orchestrator:
     build:
@@ -138,6 +240,8 @@ services:
       - lore
       - foundry_bridge
       - critic
+      - redis
+      - postgres
     environment:
       A2A_HOST: 0.0.0.0
       A2A_PORT: 9000
@@ -153,8 +257,16 @@ services:
       AGENT_LORE: http://lore:9000/
       AGENT_FOUNDRY: http://foundry_bridge:9000/
       AGENT_CRITIC: http://critic:9000/
+      # Data persistence
+      REDIS_URL: redis://redis:6379/0
+      POSTGRES_URL: postgresql://${POSTGRES_USER:-gm_user}:${POSTGRES_PASSWORD:-change_me_in_production}@postgres:5432/${POSTGRES_DB:-pathfinder_gm}
     ports:
       - "9000:9000"
     networks:
       - pathfinder-network
     restart: unless-stopped
+
+volumes:
+  redis_data:
+  postgres_data:
+  qdrant_data:

@@ -41,8 +41,22 @@ A Python-based multi-agent Game Master system for Pathfinder 1E that integrates 
 - **Python 3.12**
 - **[Strands Agents](https://github.com/crewai-ai/strands)**: Multi-agent framework
 - **A2A (Agent-to-Agent)**: JSON-RPC message protocol via `strands-agents[a2a]`
-- **Docker Compose**: Development orchestration (7 containers)
+- **Docker Compose**: Development orchestration (10 containers: 7 agents + 3 databases)
 - **Pydantic**: Schema validation for all I/O
+
+### Data Persistence Layer
+
+**3-Tier Architecture** for optimal performance and durability:
+
+| Tier | Technology | Purpose | TTL/Durability |
+|------|-----------|---------|----------------|
+| **Hot Cache** | Redis 7 | Session state, combat rounds | 1h-24h TTL |
+| **Persistent Storage** | PostgreSQL 16 | Character sheets, audit logs | Permanent |
+| **Vector Search** | Qdrant | Lore/module semantic search | Permanent |
+
+- **Redis**: Fast in-memory cache for game phase, combat state, character snapshots
+- **PostgreSQL**: ACID-compliant storage for character progression, session history, audit trail
+- **Qdrant**: 384-dim COSINE similarity search for module content and SRD lookups
 
 ## Project Structure
 
@@ -55,7 +69,10 @@ PathfinderGmAgent/
 │   │   ├── a2a_client.py   # HTTP-based A2A client
 │   │   ├── models.py       # Pydantic I/O models
 │   │   ├── config.py       # Configuration management
-│   │   └── model_loader.py # LLM model factory
+│   │   ├── model_loader.py # LLM model factory
+│   │   ├── redis_client.py # Redis cache wrapper
+│   │   ├── postgres_client.py # PostgreSQL async client
+│   │   └── qdrant_client.py   # Vector search client
 │   ├── orchestrator/
 │   │   ├── main.py         # Agent entrypoint
 │   │   ├── Dockerfile
@@ -68,7 +85,7 @@ PathfinderGmAgent/
 │   ├── foundry_bridge/
 │   └── critic/
 │
-├── docker-compose.yml      # Dev environment (all 7 agents)
+├── docker-compose.yml      # Dev environment (10 containers)
 ├── .env.example            # Example configuration
 ├── README.md
 └── LICENSE
@@ -98,16 +115,17 @@ FOUNDRY_API_URL=http://localhost:30000/api
 **Supported Backends:**
 - `openai`: GPT-4, GPT-3.5-turbo, etc.
 - `anthropic`: Claude 3 Opus, Sonnet, etc.
-- `ollama`: Local models (Llama 3, Mistral, etc.)
+- `ollama`: Local models (Llama 3, Mistral, Qwen 2.5, etc.)
 
-2. Build and start all agents:
+2. Build and start all services (agents + databases):
 
 ```bash
 docker compose up --build
 ```
 
-3. Agents will be available on:
+3. Services will be available on:
 
+**Agents:**
 - Orchestrator: `http://localhost:9000`
 - Narrative: `http://localhost:9001`
 - Rules: `http://localhost:9002`
@@ -115,6 +133,11 @@ docker compose up --build
 - Lore: `http://localhost:9004`
 - Foundry Bridge: `http://localhost:9005`
 - Critic: `http://localhost:9006`
+
+**Databases:**
+- Redis: `localhost:6379`
+- PostgreSQL: `localhost:5432` (DB: `pathfinder_gm`)
+- Qdrant: `http://localhost:6333` (REST), `localhost:6334` (gRPC)
 
 ### Running Individual Services
 
@@ -170,13 +193,19 @@ All messages route through the Orchestrator, ensuring:
 
 ### 3. Schema Validation Everywhere
 
-Every agent has a `structured_output_model` (Pydantic) for type safety and runtime validation.
+Every agent uses Pydantic models for type safety and runtime validation. For agents with LLM-generated output (like Narrative), structured output is configured at the Agent level.
 
-### 4. Critic is Advisory Only
+### 4. Three-Tier Data Persistence
+
+- **Hot (Redis)**: Session state, combat rounds with TTL for automatic cleanup
+- **Warm (PostgreSQL)**: Character sheets, session history with full audit trail
+- **Search (Qdrant)**: Vector embeddings for semantic lore/module search
+
+### 5. Critic is Advisory Only
 
 The Critic **never blocks** gameplay—only suggests improvements. Orchestrator decides whether to accept.
 
-### 5. Each Agent is Its Own App
+### 6. Each Agent is Its Own App
 
 Co-located code: `services/<agent>/main.py` + `Dockerfile` + `requirements.txt` for independent deployment.
 

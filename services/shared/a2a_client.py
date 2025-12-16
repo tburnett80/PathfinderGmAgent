@@ -48,15 +48,17 @@ class A2AClient:
         # Serialize envelope as JSON text (A2A expects plain text payload)
         envelope_json = envelope.model_dump_json()
 
-        # Build JSON-RPC message/send request
+        # Build JSON-RPC message/send request with proper A2A message structure
+        import uuid
         rpc_request = {
             "jsonrpc": "2.0",
             "id": 1,
             "method": "message/send",
             "params": {
                 "message": {
+                    "messageId": str(uuid.uuid4()),
                     "role": "user",
-                    "content": [{"type": "text", "text": envelope_json}],
+                    "parts": [{"type": "text", "text": envelope_json}],
                 }
             },
         }

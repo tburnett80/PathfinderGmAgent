@@ -3,4 +3,6 @@ strands-agents[a2a]>=0.1.0
 pydantic>=2.0.0
 python-dotenv>=1.0.0
 ollama>=0.1.0
-ollama>=0.1.0
+
+# Database clients
+redis>=5.0.0

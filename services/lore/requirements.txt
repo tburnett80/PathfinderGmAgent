@@ -3,4 +3,8 @@ strands-agents[a2a]>=0.1.0
 pydantic>=2.0.0
 python-dotenv>=1.0.0
 ollama>=0.1.0
-ollama>=0.1.0
+
+# Database clients
+qdrant-client>=1.7.0
+asyncpg>=0.29.0
+# sentence-transformers>=2.2.0  # TODO: Uncomment when adding real embeddings

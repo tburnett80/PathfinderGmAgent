@@ -18,6 +18,7 @@ NEVER:
 """
 
 import os
+import json
 from typing import Any, Literal
 from strands import Agent
 from strands.multiagent.a2a import A2AServer
@@ -26,6 +27,7 @@ from pydantic import BaseModel
 from services.shared.model_loader import get_model
 from services.shared.config import AgentConfig
 from services.shared.models import RulesOutput
+from services.shared.redis_client import RedisClient, get_combat_state, set_combat_state
 
 
 class CombatAction(BaseModel):
@@ -53,6 +55,10 @@ class RulesArbiterAgent:
         self.config = AgentConfig.from_env()
         self.agent_id = self.config.agent_id
         self.combat_state: CombatState | None = None
+        self.current_combat_id: str | None = None
+        
+        # Database connections
+        self.redis = RedisClient()
         
         self.agent = Agent(
             name="RulesArbiter",
@@ -115,6 +121,23 @@ When uncertain, default to:
 3. Precedent (consistency matters)""",
             structured_output_model=RulesOutput,
         )
+    
+    def _load_combat_state(self, combat_id: str):
+        """Load combat state from Redis."""
+        state_data = get_combat_state(combat_id, self.redis)
+        if state_data:
+            self.combat_state = CombatState(**state_data)
+            self.current_combat_id = combat_id
+            print(f"[Rules] Loaded combat {combat_id} from Redis")
+        else:
+            print(f"[Rules] Combat {combat_id} not found or expired")
+    
+    def _save_combat_state(self):
+        """Save combat state to Redis with 24-hour TTL."""
+        if self.combat_state and self.current_combat_id:
+            state_data = self.combat_state.model_dump()
+            set_combat_state(self.current_combat_id, state_data, ttl=86400, redis=self.redis)
+            print(f"[Rules] Saved combat {self.current_combat_id} to Redis")
 
     def adjudicate_action(
         self,
@@ -177,6 +200,11 @@ When uncertain, default to:
         """
         Initialize combat: roll initiative, set up order
         """
+        import uuid
+        
+        # Generate unique combat ID
+        self.current_combat_id = f"combat_{uuid.uuid4().hex[:8]}"
+        
         # Roll initiative for all participants
         # Simplified: random order for now
         initiative_order = [p["name"] for p in participants]
@@ -188,7 +216,11 @@ When uncertain, default to:
             hp_totals={p["name"]: p.get("hp", 10) for p in participants},
         )
         
+        # Save to Redis with TTL
+        self._save_combat_state()
+        
         return {
+            "combat_id": self.current_combat_id,
             "initiative_order": initiative_order,
             "round": 1,
         }
@@ -211,23 +243,90 @@ When uncertain, default to:
             })
         
         self.combat_state.round_number += 1
+        
+        # Save updated state
+        self._save_combat_state()
+        
         return actions
-
-
-def build_agent() -> Agent:
-    """Build the rules arbiter agent for A2A server"""
-    rules_arbiter = RulesArbiterAgent()
-    return rules_arbiter.agent
 
 
 def main() -> None:
     """Start the A2A server"""
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+    from starlette.responses import JSONResponse
+    import uvicorn
+    
     config = AgentConfig.from_env()
-    A2AServer(build_agent()).serve(
-        app_type="starlette",
-        host=config.a2a_host,
-        port=config.a2a_port
-    )
+    rules_arbiter = RulesArbiterAgent()
+    
+    async def handle_a2a_request(request):
+        """Handle incoming A2A JSON-RPC requests"""
+        try:
+            body = await request.json()
+            method = body.get("method")
+            
+            if method != "message/send":
+                return JSONResponse({
+                    "jsonrpc": "2.0",
+                    "id": body.get("id", 1),
+                    "error": {"code": -32601, "message": "Method not found"}
+                }, status_code=400)
+            
+            # Extract message from params
+            params = body.get("params", {})
+            message = params.get("message", {})
+            parts = message.get("parts", [])
+            
+            if not parts:
+                return JSONResponse({
+                    "jsonrpc": "2.0",
+                    "id": body.get("id", 1),
+                    "error": {"code": -32602, "message": "No message parts"}
+                }, status_code=400)
+            
+            # Get text from first part
+            text = parts[0].get("text", "")
+            
+            # Parse envelope
+            try:
+                envelope = json.loads(text)
+                payload = envelope.get("payload", {})
+            except (json.JSONDecodeError, TypeError):
+                payload = {"raw_input": text}
+            
+            # Extract parameters
+            actor = payload.get("player_name", "unknown")
+            action_type = payload.get("action_type", "generic")
+            target = payload.get("target")
+            modifiers = payload.get("modifiers", {})
+            
+            # Adjudicate action
+            result = rules_arbiter.adjudicate_action(actor, action_type, target, modifiers)
+            
+            # Return A2A response
+            return JSONResponse({
+                "jsonrpc": "2.0",
+                "id": body.get("id", 1),
+                "result": result.model_dump()
+            })
+            
+        except Exception as e:
+            print(f"[Rules] Error: {e}")
+            import traceback
+            traceback.print_exc()
+            return JSONResponse({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "error": {"code": -32603, "message": f"Internal error: {str(e)}"}
+            }, status_code=500)
+    
+    app = Starlette(routes=[
+        Route("/", handle_a2a_request, methods=["POST"]),
+    ])
+    
+    print(f"[Rules] Starting A2A server on {config.a2a_host}:{config.a2a_port}")
+    uvicorn.run(app, host=config.a2a_host, port=config.a2a_port)
 
 
 if __name__ == "__main__":
