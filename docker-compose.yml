@@ -18,7 +18,7 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       OLLAMA_HOST: ${OLLAMA_HOST:-http://172.17.0.1:11434}
-      LLM_MODEL: ${LLM_MODEL:-mistral:7b}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
     ports:
       - "9001:9000"
     networks:
@@ -40,7 +40,7 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       OLLAMA_HOST: ${OLLAMA_HOST:-http://172.17.0.1:11434}
-      LLM_MODEL: ${LLM_MODEL:-mistral:7b}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
       # Data persistence
       REDIS_URL: redis://redis:6379/0
     ports:
@@ -65,7 +65,7 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       OLLAMA_HOST: ${OLLAMA_HOST:-http://172.17.0.1:11434}
-      LLM_MODEL: ${LLM_MODEL:-mistral:7b}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
       # Data persistence
       REDIS_URL: redis://redis:6379/0
       POSTGRES_URL: postgresql://${POSTGRES_USER:-gm_user}:${POSTGRES_PASSWORD:-change_me_in_production}@postgres:5432/${POSTGRES_DB:-pathfinder_gm}
@@ -91,7 +91,7 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       OLLAMA_HOST: ${OLLAMA_HOST:-http://172.17.0.1:11434}
-      LLM_MODEL: ${LLM_MODEL:-mistral:7b}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
       # Data persistence
       QDRANT_URL: http://qdrant:6333
       POSTGRES_URL: postgresql://${POSTGRES_USER:-gm_user}:${POSTGRES_PASSWORD:-change_me_in_production}@postgres:5432/${POSTGRES_DB:-pathfinder_gm}
@@ -114,7 +114,7 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       OLLAMA_HOST: ${OLLAMA_HOST:-http://172.17.0.1:11434}
-      LLM_MODEL: ${LLM_MODEL:-mistral:7b}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
       FOUNDRY_API_URL: ${FOUNDRY_API_URL:-http://localhost:30000/api}
     ports:
       - "9005:9000"
@@ -135,7 +135,7 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       OLLAMA_HOST: ${OLLAMA_HOST:-http://172.17.0.1:11434}
-      LLM_MODEL: ${LLM_MODEL:-mistral:7b}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
     ports:
       - "9006:9000"
     networks:

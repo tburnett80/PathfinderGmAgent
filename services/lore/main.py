@@ -29,6 +29,7 @@ from services.shared.config import AgentConfig
 from services.shared.models import LoreOutput
 from services.shared.qdrant_client import QdrantClient
 from services.shared.postgres_client import PostgresClient
+from services.shared.embeddings import encode_text
 
 
 class LoreEntry(BaseModel):
@@ -58,9 +59,16 @@ class ModuleLoreAgent:
             self.qdrant.initialize_collection()
             print("[Lore] Qdrant collection initialized")
             
-            loop = asyncio.new_event_loop()
-            loop.run_until_complete(self.postgres.initialize_schema())
-            loop.close()
+            # Initialize PostgreSQL schema asynchronously
+            try:
+                # Try to get running loop, if it exists use create_task
+                loop = asyncio.get_running_loop()
+                asyncio.create_task(self.postgres.initialize_schema())
+            except RuntimeError:
+                # No running loop, create new one
+                loop = asyncio.new_event_loop()
+                loop.run_until_complete(self.postgres.initialize_schema())
+                loop.close()
             print("[Lore] PostgreSQL schema initialized")
         except Exception as e:
             print(f"[Lore] Failed to initialize databases: {e}")
@@ -133,23 +141,6 @@ Your role is INFORMATION PROVIDER. Other agents decide what to do with it.""",
             structured_output_model=LoreOutput,
         )
     
-    def _encode_text(self, text: str) -> list[float]:
-        """
-        Generate embedding for text.
-        
-        Note: In production, use sentence-transformers or similar.
-        For now, returns a dummy embedding to avoid dependency.
-        """
-        # TODO: Install sentence-transformers and use:
-        # from sentence_transformers import SentenceTransformer
-        # model = SentenceTransformer('all-MiniLM-L6-v2')
-        # return model.encode(text).tolist()
-        
-        # Dummy embedding (384 dimensions for all-MiniLM-L6-v2)
-        import hashlib
-        hash_val = int(hashlib.md5(text.encode()).hexdigest(), 16)
-        return [(hash_val >> i) % 100 / 100.0 for i in range(384)]
-
     def _load_sample_lore(self) -> list[LoreEntry]:
         """Load sample lore entries (in production, load from DB)"""
         return [
@@ -181,22 +172,55 @@ Your role is INFORMATION PROVIDER. Other agents decide what to do with it.""",
     def query_lore(self, query: str, context: dict[str, Any]) -> LoreOutput:
         """
         Search lore database for relevant entries using Qdrant.
+        Uses hybrid search: semantic matching + title boosting.
         Falls back to in-memory search if Qdrant unavailable.
         """
         try:
-            # Try Qdrant semantic search
-            query_embedding = self._encode_text(query)
+            # Try Qdrant semantic search with real embeddings
+            query_embedding = encode_text(query)
             source_filter = context.get("source")
             category_filter = context.get("category")
             
+            # Get more results to apply boosting
             results = self.qdrant.search(
                 query_vector=query_embedding,
-                limit=5,
+                limit=50,  # Fetch more results for re-ranking
                 source_filter=source_filter,
                 category_filter=category_filter
             )
             
             if results:
+                # Apply title boosting: if query matches source name, boost score
+                query_lower = query.lower()
+                query_words = set(query_lower.split())
+                
+                for r in results:
+                    source_name = r["source"].lower()
+                    # Extract spell name from "d20pfsrd.com - Spell Name"
+                    if " - " in source_name:
+                        spell_name = source_name.split(" - ", 1)[1]
+                        spell_words = set(spell_name.split())
+                        
+                        # Calculate word overlap
+                        overlap = query_words & spell_words
+                        if overlap:
+                            # Strong boost for matching words: 20% per word, up to 100%
+                            boost = min(len(overlap) * 0.20, 1.00)
+                            r["score"] = r["score"] * (1.0 + boost)
+                            
+                            # Extra strong boost if all query words match (exact title match)
+                            if query_words.issubset(spell_words):
+                                r["score"] = r["score"] * 2.0  # 100% bonus for exact match
+                            
+                            # Additional boost if spell name starts with the query
+                            # e.g., "Bane" should rank higher than "Medusa's Bane" for query "bane"
+                            query_str = query_lower.strip()
+                            if spell_name.startswith(query_str):
+                                r["score"] = r["score"] * 3.0  # 200% bonus for prefix match
+                
+                # Re-sort by boosted score
+                results.sort(key=lambda x: x["score"], reverse=True)
+                
                 return LoreOutput(
                     canon_ok=True,
                     snippets=[
@@ -206,7 +230,7 @@ Your role is INFORMATION PROVIDER. Other agents decide what to do with it.""",
                             "category": r["category"],
                             "relevance": r["score"]
                         }
-                        for r in results
+                        for r in results[:5]  # Return top 5 after re-ranking
                     ]
                 )
         except Exception as e:

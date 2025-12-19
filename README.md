@@ -73,6 +73,16 @@ PathfinderGmAgent/
 │   │   ├── redis_client.py # Redis cache wrapper
 │   │   ├── postgres_client.py # PostgreSQL async client
 │   │   └── qdrant_client.py   # Vector search client
+│   ├── ingestion/          # Data pipeline (no LLM)
+│   │   ├── README.md       # Pipeline architecture docs
+│   │   ├── snapshot_store.py # HTML cache with URL structure
+│   │   ├── crawler.py      # Fetch HTML from d20pfsrd.com
+│   │   ├── parser.py       # HTML → structured data
+│   │   ├── schema.py       # Canonical JSON schemas
+│   │   ├── chunker.py      # Text chunking
+│   │   ├── embedder.py     # Vector generation
+│   │   ├── indexer.py      # Qdrant storage
+│   │   └── pipeline.py     # ETL orchestration
 │   ├── orchestrator/
 │   │   ├── main.py         # Agent entrypoint
 │   │   ├── Dockerfile
@@ -81,10 +91,11 @@ PathfinderGmAgent/
 │   ├── narrative/
 │   ├── rules/
 │   ├── intent/
-│   ├── lore/
+│   ├── lore/               # Query agent only (uses LLM)
 │   ├── foundry_bridge/
 │   └── critic/
 │
+├── snapshots/              # HTML cache (gitignored)
 ├── docker-compose.yml      # Dev environment (10 containers)
 ├── .env.example            # Example configuration
 ├── README.md
@@ -305,10 +316,41 @@ response = client.send_message(envelope)
 print(response)
 ```
 
+## Data Ingestion Pipeline
+
+The project includes a separate ingestion pipeline for processing d20pfsrd.com content:
+
+```
+Crawler → HTML Snapshots → Parser → Canonical JSON → Chunker → Qdrant
+```
+
+See [services/ingestion/README.md](services/ingestion/README.md) for detailed architecture.
+
+**Quick Start - Crawl Spells:**
+```bash
+# Crawl spell pages to local snapshot cache
+python services/ingestion/cli.py crawl spells --max-pages 3000
+
+# Check status
+python services/ingestion/cli.py status
+```
+
+**Key Features:**
+- HTML snapshots mirror website structure (no re-crawling during development)
+- Respectful crawling: 1-2 req/sec rate limit
+- Smart URL filtering: only content pages, no forums/search/generators
+- Automatic deduplication via snapshot cache
+- Rule-aware parser with canonical schemas (coming soon)
+- Title chunk strategy for semantic search
+- Hybrid search with title boosting
+
 ## Roadmap
 
+- [x] HTML snapshot storage for d20pfsrd.com
+- [x] Semantic vector search with Qdrant
+- [x] Hybrid search (semantic + title boosting)
+- [ ] Complete ingestion pipeline (parser → chunker → indexer)
 - [ ] PDF OCR ingestion for modules
-- [ ] Vector database for lore retrieval
 - [ ] Persistent character state storage
 - [ ] Human GM intervention UI
 - [ ] Session replay/logging

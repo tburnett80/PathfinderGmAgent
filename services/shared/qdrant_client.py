@@ -110,24 +110,30 @@ class QdrantClient:
                 )
             query_filter = Filter(must=conditions)
         
-        results = self.client.search(
+        # Use query_points instead of search (API changed in recent versions)
+        results = self.client.query_points(
             collection_name=self.collection_name,
-            query_vector=query_vector,
+            query=query_vector,
             query_filter=query_filter,
             limit=limit,
-            with_payload=True
+            with_payload=True,
         )
         
-        return [
-            {
-                "text": hit.payload["text"],
-                "source": hit.payload["source"],
-                "page": hit.payload.get("page"),
-                "category": hit.payload["category"],
-                "score": hit.score
-            }
-            for hit in results
-        ]
+        # Extract results from response
+        matches = []
+        if hasattr(results, 'points'):
+            for point in results.points:
+                payload = point.payload or {}
+                matches.append({
+                    "id": str(point.id),
+                    "score": point.score,
+                    "text": payload.get("text", ""),
+                    "source": payload.get("source", ""),
+                    "category": payload.get("category", ""),
+                    "page": payload.get("page"),
+                })
+        
+        return matches
     
     def count_chunks(self, source: Optional[str] = None) -> int:
         """
@@ -159,3 +165,29 @@ class QdrantClient:
                 must=[FieldCondition(key="source", match=MatchValue(value=source))]
             )
         )
+    
+    def get_collection_info(self) -> dict[str, Any]:
+        """
+        Get collection statistics and info.
+        
+        Returns:
+            Dict with collection info (vectors_count, indexed_vectors_count, etc.)
+        """
+        try:
+            collection_info = self.client.get_collection(self.collection_name)
+            # Handle both old and new Qdrant API versions
+            points_count = getattr(collection_info, 'points_count', 0)
+            if hasattr(collection_info, 'vectors_count'):
+                vectors_count = collection_info.vectors_count
+            else:
+                vectors_count = points_count  # Fallback
+            
+            return {
+                "vectors_count": vectors_count,
+                "indexed_vectors_count": getattr(collection_info, 'indexed_vectors_count', vectors_count),
+                "points_count": points_count,
+                "status": str(collection_info.status) if hasattr(collection_info, 'status') else 'unknown',
+            }
+        except Exception as e:
+            print(f"[Qdrant] Error getting collection info: {e}")
+            return {"vectors_count": 0, "indexed_vectors_count": 0, "points_count": 0}

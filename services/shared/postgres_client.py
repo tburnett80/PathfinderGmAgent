@@ -9,6 +9,7 @@ Used by:
 """
 
 import os
+import json
 import asyncio
 from typing import Any, Optional
 from datetime import datetime
@@ -214,14 +215,18 @@ class PostgresClient:
     
     # Lore metadata operations
     
-    async def save_lore_metadata(self, source: str, page: Optional[int], category: str, chunk_ids: list[int]):
+    async def save_lore_metadata(self, source: str, page: Optional[int], category: str, chunk_ids: str | list[str]):
         """Save lore ingestion metadata."""
+        # Convert single ID to list if needed
+        if isinstance(chunk_ids, str):
+            chunk_ids = [chunk_ids]
+        
         await self.connect()
         async with self.pool.acquire() as conn:
             await conn.execute("""
                 INSERT INTO lore_metadata (source_name, page_number, category, qdrant_chunk_ids, ingestion_status)
-                VALUES ($1, $2, $3, $4, 'completed')
-            """, source, page, category, chunk_ids)
+                VALUES ($1, $2, $3, $4::jsonb, 'completed')
+            """, source, page, category, json.dumps(chunk_ids))
     
     async def get_lore_metadata(self, source: str) -> list[dict]:
         """Get all metadata for a source."""
