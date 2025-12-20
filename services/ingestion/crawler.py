@@ -27,7 +27,17 @@ class SRDCrawler:
     INCLUDE_PATHS = [
         "/classes/",
         "/classes/prestige-classes/",  # Prestige classes (correct path)
+        "/classes/core-classes/",  # Core class details
+        "/classes/base-classes/",  # Base classes
+        "/classes/hybrid-classes/",  # Hybrid classes
+        "/classes/alternate-classes/",  # Alternate classes
+        "/classes/3rd-party-classes/",  # 3rd party classes
+        "archetypes/",  # Archetype subpages (relative path, will match under any class)
         "/feats/",
+        "/feats/feat-tree/",  # Comprehensive feat tree with A-Z listings
+        "/feats/performance-feats/",  # Performance feats
+        "/feats/style-feats/",  # Style feats
+        "/feats/teamwork-feats/",  # Teamwork feats
         "/spells/",
         "/magic/",  # Includes spell lists
         "/skills/",
@@ -97,6 +107,7 @@ class SRDCrawler:
     # Category to URL mapping (for categories with non-standard paths)
     CATEGORY_URLS = {
         "prestige-classes": "/classes/prestige-classes/",
+        "feats": "/feats/feat-tree/",  # Start from comprehensive feat tree
     }
     
     async def crawl_category(self, category: str, start_url: Optional[str] = None) -> int:
@@ -231,11 +242,13 @@ class SRDCrawler:
                 
                 # Recurse into links (limited depth)
                 if depth < max_depth:
-                    # For spell lists and class pages, follow more links
+                    # For spell lists, class pages, and feat category pages, follow more links
                     if 'spell' in url.lower():
                         link_limit = 300
                     elif 'class' in url.lower():
                         link_limit = 200  # More links for class/prestige class pages
+                    elif 'feat' in url.lower():
+                        link_limit = 500  # Lots of feats in categories
                     else:
                         link_limit = 50
                     
