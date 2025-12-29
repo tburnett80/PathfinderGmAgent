@@ -19,6 +19,7 @@ class ClassData:
     """Structured class data"""
     name: str
     description: str
+    class_type: str = "class"  # "class", "archetype", or "prestige_class"
     role: str = ""
     alignment: str = ""
     hit_die: str = ""
@@ -99,6 +100,29 @@ class ClassParser:
         
         return f"https://www.d20pfsrd.com/{path_str}/"
     
+    def _detect_class_type(self, source_url: str) -> str:
+        """
+        Detect whether this is a regular class, archetype, or prestige class.
+        
+        Args:
+            source_url: URL of the class page
+        
+        Returns:
+            "class", "archetype", or "prestige_class"
+        """
+        url_lower = source_url.lower()
+        
+        # Check for prestige class first (most specific)
+        if "/prestige-classes/" in url_lower:
+            return "prestige_class"
+        
+        # Check for archetype
+        if "/archetypes/" in url_lower:
+            return "archetype"
+        
+        # Default to regular class
+        return "class"
+    
     def _parse_class_from_article(self, article: Tag, source_url: str) -> Optional[ClassData]:
         """
         Parse class data from article content.
@@ -125,10 +149,14 @@ class ClassParser:
         
         class_name = h1.get_text(strip=True)
         
+        # Detect class type from URL
+        class_type = self._detect_class_type(source_url)
+        
         # Initialize class data
         class_data = ClassData(
             name=class_name,
             description="",
+            class_type=class_type,
             source_url=source_url
         )
         
@@ -149,6 +177,17 @@ class ClassParser:
         
         # Parse favored class bonuses if present
         self._parse_favored_class_bonuses(article, class_data)
+        
+        # Validate: skip non-class pages (bloodlines, etc.) but keep archetypes
+        # A real class or prestige class must have hit_die AND progression_table
+        # Archetypes are exceptions - they modify base classes so lack these
+        if class_data.class_type == "archetype":
+            # Archetypes are always valid
+            return class_data
+        
+        # For regular classes and prestige classes, require essential fields
+        if not class_data.hit_die or not class_data.progression_table:
+            return None  # Filter out bloodlines and other non-class pages
         
         return class_data
     
@@ -565,9 +604,13 @@ class ClassParser:
                     stats["files_skipped"] += 1
                     continue
                 
+                # Create subdirectory based on class_type
+                type_dir = output_dir / class_data.class_type
+                type_dir.mkdir(parents=True, exist_ok=True)
+                
                 # Generate filename from class name
                 filename = self._generate_filename(class_data.name) + ".json"
-                output_path = output_dir / filename
+                output_path = type_dir / filename
                 
                 # Write JSON
                 with open(output_path, "w", encoding="utf-8") as f:
@@ -577,7 +620,7 @@ class ClassParser:
                 stats["files_processed"] += 1
                 
                 if verbose:
-                    print(f"✅ {class_data.name}")
+                    print(f"✅ {class_data.name} ({class_data.class_type})")
             
             except Exception as e:
                 if verbose:
